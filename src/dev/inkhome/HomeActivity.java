@@ -1,6 +1,7 @@
 package dev.inkhome;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
@@ -40,6 +41,8 @@ import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -64,7 +67,13 @@ public class HomeActivity extends Activity {
     private Fonts fonts;
     private Prefs prefs;
 
-    private GridLayout appGrid;
+    private static final String KOREADER = "org.koreader.launcher";
+    private GridLayout appGrid, pinnedGrid;
+    private LinearLayout pinnedSection;
+    private LinearLayout libraryTile;
+    private TextView appsHeading;
+    private final Map<String, App> installed = new LinkedHashMap<>();
+    private AppLayout appLayout;
     private ScrollView scroll;
     private OwnerLine owner;
     private TextView batteryText, uptimeText, yearText, dayText;
@@ -98,6 +107,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         loadApps();
+        updateLibraryTile();
         showOwner();
         IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         filter.addAction(Intent.ACTION_TIME_TICK);
@@ -134,11 +144,15 @@ public class HomeActivity extends Activity {
         page.addView(header());
         page.addView(rule(), ruleParams(dp(3), dp(26), 0));
 
+        libraryTile = (LinearLayout) primary(Glyph.Kind.BOOKS, "Library", "books and PDFs", this::openLibrary);
+        libraryTile.setOnLongClickListener(v -> {
+            chooseLibrary();
+            return true;
+        });
         page.addView(row(
                 primary(Glyph.Kind.NOTEBOOK, "Notes", "notebooks, planner",
                         () -> open(stockTab("OPEN_NOTE"))),
-                primary(Glyph.Kind.BOOKS, "Library", "books and PDFs",
-                        () -> open(new Intent("com.onyx.action.LIBRARY"))),
+                libraryTile,
                 primary(Glyph.Kind.PEN, "Quick note", "blank page, pen ready",
                         this::openBlankNote)),
                 widthMatch(dp(228)));
@@ -152,12 +166,37 @@ public class HomeActivity extends Activity {
                 widthMatch(dp(84)));
         page.addView(rule(), ruleParams(dp(3), 0, dp(18)));
 
+        LinearLayout appHeader = new LinearLayout(this);
+        appHeader.setGravity(Gravity.CENTER_VERTICAL);
+        appsHeading = text("Apps", 17, fonts.monoBold, INK);
+        appHeader.addView(appsHeading, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        appsHeading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView manage = text("Manage apps", 16, fonts.monoMedium, INK);
+        manage.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        manage.setMinHeight(dp(44));
+        manage.setPadding(dp(12), 0, 0, 0);
+        manage.setOnClickListener(v -> manageApps());
+        appHeader.addView(manage);
+        page.addView(appHeader, widthMatch(dp(44)));
+
+        LinearLayout appContent = new LinearLayout(this);
+        appContent.setOrientation(LinearLayout.VERTICAL);
+        pinnedSection = new LinearLayout(this);
+        pinnedSection.setOrientation(LinearLayout.VERTICAL);
+        pinnedGrid = new GridLayout(this);
+        pinnedGrid.setColumnCount(COLUMNS);
+        pinnedSection.addView(pinnedGrid, widthMatch(LinearLayout.LayoutParams.WRAP_CONTENT));
+        pinnedSection.addView(rule(), ruleParams(dp(1), dp(6), dp(8)));
+        pinnedSection.addView(text("All other apps", 15, fonts.mono, GRAPHITE));
+        appContent.addView(pinnedSection, widthMatch(LinearLayout.LayoutParams.WRAP_CONTENT));
+
         appGrid = new GridLayout(this);
         appGrid.setColumnCount(COLUMNS);
+        appContent.addView(appGrid, widthMatch(LinearLayout.LayoutParams.WRAP_CONTENT));
         scroll = new ScrollView(this);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(appGrid);
+        scroll.addView(appContent);
         page.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -294,44 +333,197 @@ public class HomeActivity extends Activity {
         List<App> apps = new ArrayList<>();
         for (ResolveInfo ri : pm.queryIntentActivities(query, 0)) {
             String pkg = ri.activityInfo.packageName;
-            // skip ourselves and the stock launcher, which has its own tile
-            if (pkg.equals(getPackageName()) || pkg.equals(HomeRouter.STOCK_MAIN.getPackageName())) continue;
+            // Both editions and the native launcher already have their own entry points.
+            if (pkg.equals(getPackageName()) || pkg.equals("dev.inkhome")
+                    || pkg.equals(HomeRouter.STOCK_MAIN.getPackageName())) continue;
             apps.add(new App(String.valueOf(ri.loadLabel(pm)).trim(),
                     new ComponentName(pkg, ri.activityInfo.name)));
         }
-        apps.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
+        apps.sort((a, b) -> {
+            int order = a.label.compareToIgnoreCase(b.label);
+            return order != 0 ? order : id(a).compareTo(id(b));
+        });
+        installed.clear();
+        for (App app : apps) installed.put(id(app), app);
+        appLayout = prefs.appLayout();
+        renderApps();
+    }
 
-        appGrid.removeAllViews();
-        for (final App app : apps) {
-            LinearLayout cell = new LinearLayout(this);
-            cell.setOrientation(LinearLayout.HORIZONTAL);
-            cell.setGravity(Gravity.CENTER_VERTICAL);
-            cell.setPadding(0, 0, dp(10), 0);
+    private static String id(App app) { return app.component.flattenToString(); }
 
-            String initial = app.label.isEmpty() ? "?" : app.label.substring(0, 1).toUpperCase();
-            cell.addView(icon(new Monogram(initial, fonts.monoBold, dp(1.25f))),
-                    sized(dp(32), dp(32), 0, dp(14)));
-            TextView name = text(app.label, 18, fonts.mono, INK);
-            name.setSingleLine(true);
-            name.setEllipsize(TextUtils.TruncateAt.END);
-            cell.addView(name);
-
-            cell.setOnClickListener(v -> open(new Intent(Intent.ACTION_MAIN)
-                    .addCategory(Intent.CATEGORY_LAUNCHER)
-                    .setComponent(app.component)
-                    .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)));
-            cell.setOnLongClickListener(v -> {
-                open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", app.component.getPackageName(), null)));
-                return true;
-            });
-
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
-                    GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
-            lp.width = 0;
-            lp.height = dp(62);
-            appGrid.addView(cell, lp);
+    private List<String> visiblePins() {
+        List<String> result = new ArrayList<>();
+        for (String id : appLayout.pinned()) {
+            if (installed.containsKey(id)) result.add(id);
         }
+        return result;
+    }
+
+    private void renderApps() {
+        pinnedGrid.removeAllViews();
+        appGrid.removeAllViews();
+        List<String> pins = visiblePins();
+        pinnedSection.setVisibility(pins.isEmpty() ? View.GONE : View.VISIBLE);
+        appsHeading.setText(pins.isEmpty() ? "Apps" : "Pinned apps");
+        for (String id : pins) addApp(pinnedGrid, installed.get(id));
+        for (App app : installed.values()) {
+            if (!appLayout.isHidden(id(app)) && !appLayout.isPinned(id(app))) {
+                addApp(appGrid, app);
+            }
+        }
+    }
+
+    private void addApp(GridLayout grid, App app) {
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.HORIZONTAL);
+        cell.setGravity(Gravity.CENTER_VERTICAL);
+        cell.setPadding(0, 0, dp(10), 0);
+        String initial = app.label.isEmpty() ? "?" : app.label.substring(0, 1).toUpperCase();
+        cell.addView(icon(new Monogram(initial, fonts.monoBold, dp(1.25f))),
+                sized(dp(32), dp(32), 0, dp(14)));
+        TextView name = text(app.label, 18, fonts.mono, INK);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        cell.addView(name, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        cell.setContentDescription(app.label);
+        cell.setOnClickListener(v -> open(new Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_LAUNCHER)
+                .setComponent(app.component)
+                .addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)));
+        cell.setOnLongClickListener(v -> {
+            appActions(app);
+            return true;
+        });
+        GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
+                GridLayout.spec(GridLayout.UNDEFINED), GridLayout.spec(GridLayout.UNDEFINED, 1f));
+        lp.width = 0;
+        lp.height = dp(62);
+        grid.addView(cell, lp);
+    }
+
+    private void saveLayout() {
+        prefs.saveAppLayout(appLayout);
+        renderApps();
+    }
+
+    private void appActions(App app) {
+        String id = id(app);
+        List<String> choices = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        boolean pinned = appLayout.isPinned(id);
+        choices.add(pinned ? "Unpin from home" : "Pin to home");
+        actions.add(() -> {
+            if (pinned) appLayout.unpin(id); else appLayout.pin(id);
+            saveLayout();
+        });
+        if (pinned) {
+            List<String> pins = visiblePins();
+            int index = pins.indexOf(id);
+            if (index > 0) {
+                choices.add("Move earlier");
+                actions.add(() -> { appLayout.move(id, -1, visiblePins()); saveLayout(); });
+            }
+            if (index < pins.size() - 1) {
+                choices.add("Move later");
+                actions.add(() -> { appLayout.move(id, 1, visiblePins()); saveLayout(); });
+            }
+        }
+        choices.add("Hide from home");
+        actions.add(() -> { appLayout.hide(id); saveLayout(); });
+        choices.add("App info");
+        actions.add(() -> open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", app.component.getPackageName(), null))));
+        showChoices(app.label, choices, actions);
+    }
+
+    private void manageApps() {
+        List<String> choices = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        choices.add("Library shortcut");
+        actions.add(this::chooseLibrary);
+        choices.add("Restore hidden apps (" + appLayout.hidden().size() + ")");
+        actions.add(this::restoreApps);
+        choices.add("How to pin and reorder");
+        actions.add(() -> new AlertDialog.Builder(this)
+                .setTitle("Pinned apps")
+                .setMessage("Hold an app to pin it. Hold a pinned app and choose Move earlier or Move later. Hidden apps can be restored here.")
+                .setPositiveButton("OK", null).show());
+        showChoices("Manage apps", choices, actions);
+    }
+
+    private void restoreApps() {
+        List<String> choices = new ArrayList<>();
+        List<Runnable> actions = new ArrayList<>();
+        for (String id : appLayout.hidden()) {
+            App app = installed.get(id);
+            choices.add("Restore " + (app == null ? id : app.label));
+            actions.add(() -> { appLayout.restore(id); saveLayout(); });
+        }
+        if (!choices.isEmpty()) {
+            choices.add("Restore all");
+            actions.add(() -> { appLayout.restoreAll(); saveLayout(); });
+            showChoices("Hidden apps", choices, actions);
+        } else {
+            Toast.makeText(this, "No hidden apps", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showChoices(String title, List<String> choices, List<Runnable> actions) {
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setItems(choices.toArray(new String[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton("Cancel", null).create();
+        if (dialog.getWindow() != null) dialog.getWindow().setWindowAnimations(0);
+        dialog.show();
+    }
+
+    // ---- library shortcut
+
+    private Intent koReaderIntent() {
+        return getPackageManager().getLaunchIntentForPackage(KOREADER);
+    }
+
+    private void updateLibraryTile() {
+        boolean ko = prefs.useKOReader() && koReaderIntent() != null;
+        ((TextView) libraryTile.getChildAt(1)).setText(ko ? "KOReader" : "Library");
+        ((TextView) libraryTile.getChildAt(2)).setText(ko ? "open reader" : "books and PDFs");
+    }
+
+    private void chooseLibrary() {
+        String[] options = {"BOOX Library", "KOReader"};
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Library shortcut")
+                .setSingleChoiceItems(options, prefs.useKOReader() ? 1 : 0, (d, which) -> {
+                    if (which == 1 && koReaderIntent() == null) {
+                        Toast.makeText(this, "Install or unfreeze KOReader first", Toast.LENGTH_LONG).show();
+                        d.dismiss();
+                        return;
+                    }
+                    prefs.setUseKOReader(which == 1);
+                    updateLibraryTile();
+                    d.dismiss();
+                })
+                .setNegativeButton("Cancel", null).create();
+        if (dialog.getWindow() != null) dialog.getWindow().setWindowAnimations(0);
+        dialog.show();
+    }
+
+    private void openLibrary() {
+        Intent target = prefs.useKOReader() ? koReaderIntent() : null;
+        if (target != null) {
+            try {
+                startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            } catch (Exception ignored) {
+                // KOReader may have been frozen or uninstalled after the home screen loaded.
+            }
+        }
+        if (prefs.useKOReader()) {
+            Toast.makeText(this, "KOReader unavailable; opening BOOX Library", Toast.LENGTH_SHORT).show();
+            updateLibraryTile();
+        }
+        open(new Intent("com.onyx.action.LIBRARY"));
     }
 
     // ---- status

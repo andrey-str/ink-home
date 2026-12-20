@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="dev.inkhome"
-    android:versionCode="1"
-    android:versionName="1.0.0">
+    package="dev.inkhome.plus"
+    android:versionCode="2"
+    android:versionName="1.1.0-plus">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
 
@@ -11,6 +11,7 @@
 
     <!-- Android 11+ hides other apps' launcher entries unless we ask -->
     <queries>
+        <package android:name="org.koreader.launcher" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -18,14 +19,14 @@
     </queries>
 
     <application
-        android:label="Ink Home"
+        android:label="Ink Home Plus"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/Ink">
 
         <!-- No HOME category on purpose. Boox firmware refuses the Home role to
              other apps, so Home presses come in through HomeRouter instead. -->
         <activity
-            android:name=".HomeActivity"
+            android:name="dev.inkhome.HomeActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:stateNotNeeded="true"
@@ -38,7 +39,7 @@
         </activity>
 
         <activity
-            android:name=".PersonalizeActivity"
+            android:name="dev.inkhome.PersonalizeActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:windowSoftInputMode="stateHidden|adjustPan" />
@@ -46,11 +47,11 @@
         <!-- Needs a task affinity of its own. Without one the system just brings
              Ink Home's task forward and the router never runs again. -->
         <activity
-            android:name=".HomeRouter"
+            android:name="dev.inkhome.HomeRouter"
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:taskAffinity="dev.inkhome.router"
+            android:taskAffinity="dev.inkhome.plus.router"
             android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="com.onyx.intent.action.MAIN_ACTIVITY" />

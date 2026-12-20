@@ -9,9 +9,26 @@ set -e
 cd "$(dirname "$0")"
 [ -f local.env ] && . ./local.env
 
-SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-BT="${BUILD_TOOLS:-$(ls -d "$SDK"/build-tools/* | sort -V | tail -1)}"
-JAR="${PLATFORM:-$(ls -d "$SDK"/platforms/android-* | sort -V | tail -1)}/android.jar"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+BT="${BUILD_TOOLS:-$SDK/build-tools/35.0.0}"
+JAR="${PLATFORM:-$SDK/platforms/android-35}/android.jar"
+if [ ! -f "$JAR" ]; then
+  echo "Android SDK platform missing: $JAR" >&2
+  echo 'Install: sdkmanager "platforms;android-35" "build-tools;35.0.0"' >&2
+  exit 1
+fi
+for tool in aapt2 d8 zipalign apksigner; do
+  if [ ! -x "$BT/$tool" ]; then
+    echo "Android build tool missing: $BT/$tool" >&2
+    exit 1
+  fi
+done
+for tool in "${JAVAC:-javac}" keytool zip; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "Build command missing: $tool" >&2
+    exit 1
+  fi
+done
 
 VERSION=$(sed -n 's/.*versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
 OUT="build/ink-home-$VERSION.apk"
@@ -20,7 +37,7 @@ rm -rf build && mkdir -p build/classes build/dex
 
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest AndroidManifest.xml -A assets build/res.zip
-javac --release 11 -Xlint:-options -cp "$JAR" -d build/classes $(find src -name '*.java')
+${JAVAC:-javac} --release 11 -Xlint:-options -cp "$JAR" -d build/classes $(find src -name '*.java')
 "$BT/d8" --release --min-api 26 --lib "$JAR" --output build/dex $(find build/classes -name '*.class')
 
 cp build/base.apk build/unsigned.apk
