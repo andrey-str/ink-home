@@ -30,15 +30,15 @@ jobs:
           export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           export PLATFORM="$ANDROID_HOME/platforms/android-35"
           ./build.sh
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs build/ink-home-1.1.0-plus.apk
-          "$BUILD_TOOLS/aapt2" dump badging build/ink-home-1.1.0-plus.apk
-          (cd build && sha256sum ink-home-1.1.0-plus.apk > ink-home-1.1.0-plus.apk.sha256)
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs build/ink-home-1.2.0-plus.apk
+          "$BUILD_TOOLS/aapt2" dump badging build/ink-home-1.2.0-plus.apk
+          (cd build && sha256sum ink-home-1.2.0-plus.apk > ink-home-1.2.0-plus.apk.sha256)
       - uses: actions/upload-artifact@v4
         with:
           name: ink-home-plus-apk
           path: |
-            build/ink-home-1.1.0-plus.apk
-            build/ink-home-1.1.0-plus.apk.sha256
+            build/ink-home-1.2.0-plus.apk
+            build/ink-home-1.2.0-plus.apk.sha256
           if-no-files-found: error
   release:
     needs: build
@@ -55,10 +55,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          tag=v1.1.0-plus
+          tag=v1.2.0-plus
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "Release already exists; leaving existing APK and signing identity untouched."
             exit 0
           fi
-          sha256sum -c ink-home-1.1.0-plus.apk.sha256
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Ink Home Plus 1.1.0" --prerelease --notes "Unofficial BOOX launcher with pinning, ordering, hiding, and a KOReader shortcut. Signed and verified in CI; physical BOOX testing is pending. This initial build uses a CI-generated signing key; future versions require consistent signing or reinstall." ink-home-1.1.0-plus.apk ink-home-1.1.0-plus.apk.sha256
+          sha256sum -c ink-home-1.2.0-plus.apk.sha256
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Ink Home Plus 1.2.0" --prerelease --notes "Persistent pins, separate All apps catalog, disabled-app discovery, optional other apps on home and stable KOReader preference. Signed and verified in CI; physical BOOX testing is pending. Uses a new CI-generated signing key; uninstall the previous Plus APK before installing if signatures differ." ink-home-1.2.0-plus.apk ink-home-1.2.0-plus.apk.sha256

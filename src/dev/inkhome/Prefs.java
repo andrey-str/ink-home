@@ -2,6 +2,7 @@ package dev.inkhome;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import java.util.Map;
 
 /** What the owner chose on the personalize screen. */
 final class Prefs {
@@ -38,6 +39,31 @@ final class Prefs {
                 .putString("pinned_apps", layout.encodePinned())
                 .putString("hidden_apps", layout.encodeHidden())
                 .apply();
+    }
+
+    String appLabel(String id, String fallback) {
+        return store.getString("app_label:" + id, fallback);
+    }
+
+    void rememberLabels(Map<String, String> labels) {
+        SharedPreferences.Editor editor = store.edit();
+        boolean changed = false;
+        for (Map.Entry<String, String> entry : labels.entrySet()) {
+            String key = "app_label:" + entry.getKey();
+            if (!entry.getValue().equals(store.getString(key, null))) {
+                editor.putString(key, entry.getValue());
+                changed = true;
+            }
+        }
+        if (changed) editor.apply();
+    }
+
+    boolean showUnpinned() {
+        return store.getBoolean("show_unpinned", false);
+    }
+
+    void setShowUnpinned(boolean enabled) {
+        store.edit().putBoolean("show_unpinned", enabled).apply();
     }
 
     boolean useKOReader() {

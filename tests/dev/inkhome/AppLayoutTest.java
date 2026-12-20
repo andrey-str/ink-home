@@ -43,6 +43,14 @@ public final class AppLayoutTest {
         check(stale.pinned().equals(List.of("B","absent","A")), "absent pin retained");
         AppLayout overlap = new AppLayout("A\nB", "B");
         check(overlap.pinned().equals(List.of("A")) && overlap.isHidden("B"), "hidden wins on load");
+        AppLayout catalog = new AppLayout("A\nmissing\nB", "H");
+        check(catalog.pinned().equals(List.of("A","missing","B")), "pin remains despite missing discovery");
+        check(catalog.catalog(List.of("A","B","C","H","missing"), false).equals(List.of("A","B","C","missing")), "all apps includes pinned and excludes hidden");
+        check(catalog.catalog(List.of("A","B","C","H","missing"), true).equals(List.of("C")), "home other apps excludes pinned and hidden");
+        check(catalog.move("missing", -1), "missing pin can be reordered");
+        check(catalog.pinned().equals(List.of("missing","A","B")), "unavailable pin order preserved");
+        catalog.hide("missing");
+        check(!catalog.isPinned("missing") && catalog.isHidden("missing"), "hidden unavailable pin removed explicitly");
         AppLayout nullState = new AppLayout(null, null);
         check(nullState.pinned().isEmpty() && nullState.hidden().isEmpty(), "null storage");
         System.out.println("PASS: " + checks + " AppLayout checks");

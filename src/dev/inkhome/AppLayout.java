@@ -47,7 +47,21 @@ final class AppLayout {
     void restore(String id) { hidden.remove(id); }
     void restoreAll() { hidden.clear(); }
 
-    /** Reorder among currently visible pinned components, skipping absent ones. */
+    /** Catalog visibility is separate from pin order and current launchability. */
+    List<String> catalog(List<String> discovered, boolean onlyUnpinned) {
+        List<String> result = new ArrayList<>();
+        for (String id : discovered) {
+            if (!isHidden(id) && (!onlyUnpinned || !isPinned(id))) result.add(id);
+        }
+        return result;
+    }
+
+    /** Reorder among all pins, including temporarily unavailable ones. */
+    boolean move(String id, int direction) {
+        return move(id, direction, new ArrayList<>(pinned));
+    }
+
+    /** Reorder among a supplied subset of pins. */
     boolean move(String id, int direction, List<String> visible) {
         if (direction != -1 && direction != 1) return false;
         int index = visible.indexOf(id);
